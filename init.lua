@@ -2,20 +2,27 @@ Functions = {}
 
 -- Print contents of `tbl`, with indentation.
 -- `indent` sets the initial level of indentation.
-function Functions.TablePrint (tbl, indent)
-    if not indent then indent = 0 end
-    for k, v in pairs(tbl) do
-      local formatting = string.rep("  ", indent) .. tostring(k) .. ": "
-      if type(v) == "table" then
-        print(formatting)
-        Functions.TablePrint(v, indent+1)
-      elseif type(v) == 'boolean' then
-        print(formatting .. tostring(v))
+local function printTable(tbl, indent, ancestors)
+  ancestors[tbl] = true
+  for k, v in pairs(tbl) do
+    local formatting = string.rep("  ", indent) .. tostring(k) .. ": "
+    if type(v) == "table" then
+      if ancestors[v] then
+        print(formatting .. "<circular reference>")
       else
-        print(formatting .. tostring(v))
+        print(formatting)
+        printTable(v, indent + 1, ancestors)
       end
+    else
+      print(formatting .. tostring(v))
     end
   end
+  ancestors[tbl] = nil
+end
+
+function Functions.TablePrint(tbl, indent)
+  printTable(tbl, indent or 0, {})
+end
 
 -- makes an array of controls exclusive, so when one turns on the others turn off.
 -- does not overwrite existing eventHandlers, but adds to them
@@ -78,12 +85,10 @@ end
 
 -----------functions for finding available NICs on a Core and returning their IP address---------------------------
 
-function Functions.GetNicOptions() --this function looks through the Cores network interfaces - if a Core has a valid IP address then it will return that NIC as an option to be used in a dropdown list
+function Functions.GetNicOptions()
   local availablePort = {}
-  for subtbl,item in pairs(Network.Interfaces()) do
-    if subtbl then --checks valid IP of Cores NICs
-      table.insert(availablePort, item.Interface) --inserts the interface into the table for using in a dropdown box
-    end
+  for _, item in pairs(Network.Interfaces()) do
+    table.insert(availablePort, item.Interface)
   end
   return availablePort
 end
@@ -98,16 +103,63 @@ end
 
 --------------------------functions to write a CSV file---------------------
 function Functions.AddCsvRow(filePath, data)
-  -- Open the CSV file in append mode
-  local file = io.open('media/'.. filePath, "a")
+  local path = "media/" .. filePath
+  local fields = {}
+  for i = 1, #data do
+    local value = data[i]
+    if type(value) ~= "string" and type(value) ~= "number" then
+      error(("Cannot append CSV to %s: field %d must be a string or number"):format(path, i), 2)
+    end
+    local field = tostring(value)
+    if field:find('[,"\r\n]') then
+      field = '"' .. field:gsub('"', '""') .. '"'
+    end
+    fields[i] = field
+  end
 
-  -- Convert the data table to a string and append it to the file
-  file:write(table.concat(data, ",") .. "\n")
-
-  -- Close the file
-  file:close()
+  local file, openError = io.open(path, "a")
+  if not file then
+    error("Cannot open " .. path .. ": " .. openError, 2)
+  end
+  local written, writeError = file:write(table.concat(fields, ",") .. "\n")
+  local closed, closeError = file:close()
+  if not written then
+    error("Cannot write " .. path .. ": " .. writeError, 2)
+  end
+  if not closed then
+    error("Cannot close " .. path .. ": " .. closeError, 2)
+  end
 end
 
---eg AddCsvRow('Audio/test.csv', {7,8,9,0})
+function Functions.Debounce(delay, callback)
+  assert(type(delay) == "number" and delay > 0 and delay < math.huge, "delay must be positive and finite")
+  assert(type(callback) == "function", "callback must be a function")
+  local pending
+  return function(...)
+    local args = table.pack(...)
+    pending = args
+    Timer.CallAfter(function()
+      if pending == args then
+        pending = nil
+        callback(table.unpack(args, 1, args.n))
+      end
+    end, delay)
+  end
+end
+
+local pulses = {}
+
+function Functions.Pulse(control, duration)
+  assert(type(duration) == "number" and duration > 0 and duration < math.huge, "duration must be positive and finite")
+  local pulse = {}
+  control.Boolean = true
+  pulses[control] = pulse
+  Timer.CallAfter(function()
+    if pulses[control] == pulse then
+      pulses[control] = nil
+      control.Boolean = false
+    end
+  end, duration)
+end
 
 return Functions

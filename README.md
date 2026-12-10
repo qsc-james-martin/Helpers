@@ -11,6 +11,7 @@ A collection of Lua helpers for Q-SYS Designer.
 - Hide controls by index
 - Get available Core network interfaces and IP addresses
 - Append rows to CSV files
+- Debounce rapid changes and pulse Boolean controls
 
 ## Requirements
 
@@ -28,7 +29,7 @@ local Helpers = require("Helpers")
 
 ### TablePrint
 
-Print a table and its nested values:
+Print a table and its nested values. Circular references are marked and skipped.
 
 ```lua
 Helpers.TablePrint({
@@ -87,7 +88,7 @@ Helpers.Hide(Controls.OutputButtons, 4)
 
 ### GetNicOptions
 
-Return the names of Core network interfaces with valid addresses:
+Return the interface names reported by the Core without filtering by IP address:
 
 ```lua
 Controls.NetworkInterface.Choices = Helpers.GetNicOptions()
@@ -103,8 +104,32 @@ local ipAddress = Helpers.GetIP(Controls.NetworkInterface.String)
 
 ### AddCsvRow
 
-Append a row to a CSV file under the media directory:
+Append strings and numbers to a CSV file under `media/`. Fields with commas,
+quotes, or line breaks are escaped automatically. The parent directory must exist.
 
 ```lua
-Helpers.AddCsvRow("Logs/events.csv", {8, 9, "Started"})
+Helpers.AddCsvRow("Logs/events.csv", {8, 9, "Lobby, East"})
+```
+
+### Debounce
+
+Run a callback with the latest arguments after changes settle. The delay is in seconds.
+
+```lua
+local applySearch = Helpers.Debounce(0.3, function(text)
+  print("Search:", text)
+end)
+
+Controls.Search.EventHandler = function(control)
+  applySearch(control.String)
+end
+```
+
+### Pulse
+
+Set a Boolean control on for a duration in seconds. Calling `Pulse` again on
+the same control restarts the countdown.
+
+```lua
+Helpers.Pulse(Controls.FeedbackLed, 0.5)
 ```
